@@ -2,6 +2,32 @@
 
 static uint8_t rxMem[4096];
 
+static const char* receiverCommands[] = {
+  "$PQTMRESTOREPAR*13",
+  "$PQTMCFGCNST,W,1,0,0,0,0,0,0*2A",
+  "$PQTMCFGSIGNAL,W,01,00,00,00,00,00*3E",
+  "$PQTMCFGPROT,W,1,2,1,4*3E",
+  "$PQTMCFGMSGRATE,W,1,2,RTCM3-107X,10,0*1C",
+  "$PQTMCFGMSGRATE,W,1,2,RTCM3-1019,1*57",
+  "$PQTMCFGRTCM,W,7,0,0,00,00,1,0*33",
+  "$PQTMCFGPPS,W,1,1,100,2,1,0*70",
+  "$PQTMSAVEPAR*5A",
+  "$PQTMSRR*4B"
+};
+
+static void configureReceiver() {
+  const size_t commandCount = sizeof(receiverCommands) / sizeof(receiverCommands[0]);
+  for (size_t i = 0; i < commandCount; i++) {
+    Serial1.print(receiverCommands[i]);
+    Serial1.print("\r\n");
+    Serial1.flush();
+
+    if (i == 0) delay(10000);
+    else if (i == commandCount - 2) delay(2000);
+    else delay(100);
+  }
+}
+
 static uint32_t crc24q(const uint8_t* d, size_t n) {
   uint32_t crc = 0;
   for (size_t i = 0; i < n; i++) {
@@ -43,9 +69,10 @@ static void feed(uint8_t b) {
 }
 
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(460800);
   Serial1.begin(460800);
   Serial1.addMemoryForRead(rxMem, sizeof(rxMem));
+  configureReceiver();
 }
 
 void loop() {

@@ -243,11 +243,17 @@ def solve_velocity(sats, x, rot, w):
 
 
 def dops(H, lat, lon):
-    q = np.linalg.inv(H.T @ H)
-    r = enu_matrix(lat, lon)
-    qe = r @ q[:3, :3] @ r.T
-    return (math.sqrt(np.trace(q)), math.sqrt(np.trace(qe)),
-            math.sqrt(qe[0, 0] + qe[1, 1]), math.sqrt(qe[2, 2]))   # GDOP, PDOP, HDOP, VDOP
+    _, singular_values, vh = np.linalg.svd(H, full_matrices=False)
+    if (singular_values.size < H.shape[1]
+            or singular_values[-1] <= singular_values[0] * max(H.shape) * np.finfo(float).eps):
+        return (math.inf,) * 4
+
+    covariance_factor = vh.T / singular_values
+    enu_factor = enu_matrix(lat, lon) @ covariance_factor[:3, :]
+    return (float(np.linalg.norm(covariance_factor)),
+            float(np.linalg.norm(enu_factor)),
+            float(np.linalg.norm(enu_factor[:2, :])),
+            float(np.linalg.norm(enu_factor[2, :])))   # GDOP, PDOP, HDOP, VDOP
 
 
 # ----------------------------------------------------------------------------- ephemeris store
