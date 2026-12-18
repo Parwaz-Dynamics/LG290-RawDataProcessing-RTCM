@@ -1,0 +1,38 @@
+1- Restore the LG290P
+$PQTMRESTOREPAR*13
+After restore the module takes time to restart
+
+2- Enable GPS only
+$PQTMCFGCNST,W,0,0,0,0,0,0*2B
+
+3- Verify only GPS is enabled
+$PQTMCFGCNST,R*2E
+and we will get values
+
+4- Enable L1C/A and L2C only
+$PQTMCFGSIGNAL,W,03,00,00,00,00,00*3C
+
+5- Verify only L1C/A and L2C are enabled
+$PQTMCFGSIGNAL,R*3A
+and we will get values
+
+6- Configure UART @ 460800 - which is also the default
+$PQTMCFGUART,W,2,460800,8,0,1,0*02
+
+7- Enable only NMEA on UART2 as input and enable only RTCM3 on UART2 as output
+$PQTMCFGPROT,W,1,2,1,4*3E
+
+8- Configure RTCM3-107X on UART2
+$PQTMCFGMSGRATE,W,1,2,RTCM3-107X,1,0*2C
+
+9- Configure RTCM3-1019 on UART2
+$PQTMCFGMSGRATE,W,1,2,RTCM3-1019,1*57
+
+10- Enable GPS-MSM 7 and GPS-EPH at intervals of 10
+$PQTMCFGRTCM,W,7,0,-90,07,06,2,10*14
+
+11- Configure PPS on 2D/3D fix
+$PQTMCFGPPS,W,1,1,100,2,1,0*70
+
+12- Save settings
+$PQTMSAVEPAR*5A
