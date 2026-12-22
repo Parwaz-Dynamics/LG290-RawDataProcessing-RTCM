@@ -1,98 +1,83 @@
 #include <Arduino.h>
 
-// Wait for `ack` on Serial1. Other bytes (NMEA etc.) are ignored, not echoed.
-bool waitFor(const char* ack, uint32_t timeoutMs = 3000) {
-  const size_t len = strlen(ack);
-  size_t matched = 0;
-  const uint32_t t0 = millis();
-  while (matched < len) {
-    if (millis() - t0 > timeoutMs) return false;
-    if (Serial1.available()) {
-      const char c = static_cast<char>(Serial1.read());
-      matched = c == ack[matched] ? matched + 1 : (c == ack[0] ? 1 : 0);
-    }
+static uint8_t rxMem[4096];
+
+static const char* receiverCommands[] = {
+  "$PQTMRESTOREPAR*13",
+  "$PQTMCFGCNST,W,1,0,0,0,0,0*2A",
+  "$PQTMCFGSIGNAL,W,01,00,00,00,00,00*3E",
+  "$PQTMCFGPROT,W,1,2,1,4*3E",
+  "$PQTMCFGMSGRATE,W,1,2,RTCM3-107X,10,0*1C",
+  "$PQTMCFGMSGRATE,W,1,2,RTCM3-1019,1*57",
+  "$PQTMCFGRTCM,W,7,0,0,00,00,1,0*33",
+  "$PQTMCFGPPS,W,1,1,100,2,1,0*70",
+  "$PQTMSAVEPAR*5A",
+  "$PQTMSRR*4B"
+};
+
+static void configureReceiver() {
+  const size_t commandCount = sizeof(receiverCommands) / sizeof(receiverCommands[0]);
+  for (size_t i = 0; i < commandCount; i++) {
+    Serial1.print(receiverCommands[i]);
+    Serial1.print("\r\n");
+    Serial1.flush();
+
+    if (i == 0) delay(10000);
+    else if (i == commandCount - 2) delay(2000);
+    else delay(100);
   }
-  return true;
 }
 
-// Print the rest of the reply line (the values for read commands).
-void echoLine() {
-  const uint32_t t0 = millis();
-  while (millis() - t0 < 500) {
-    if (Serial1.available()) {
-      const char c = static_cast<char>(Serial1.read());
-      Serial.write(c);
-      if (c == '\n') return;
+static uint32_t crc24q(const uint8_t* d, size_t n) {
+  uint32_t crc = 0;
+  for (size_t i = 0; i < n; i++) {
+    crc ^= (uint32_t)d[i] << 16;
+    for (int b = 0; b < 8; b++) {
+      crc <<= 1;
+      if (crc & 0x1000000) crc ^= 0x1864CFB;
     }
   }
+  return crc & 0xFFFFFF;
 }
 
-// Send a command, require its ack, print the reply. Halts on failure.
-void run(const char* cmd, const char* ack) {
-  while (Serial1.available()) Serial1.read();     // drop stale data
-  Serial.printf("\n> %s\n< ", cmd);
-  Serial1.print(cmd);
-  Serial1.print("\r\n");
-  if (!waitFor(ack)) {
-    Serial.println("NO ACK, stopping");
-    while (true) { while (Serial1.available()) Serial.write(Serial1.read()); }
+static uint8_t frame[3 + 1023 + 3];
+static size_t  idx = 0, need = 0;
+static int     printed = 0;
+static const int MAX_FRAMES = 30;
+
+static void onFrame(const uint8_t* f, size_t len) {
+  if (printed >= MAX_FRAMES) return;
+  uint16_t msg = (f[3] << 4) | (f[4] >> 4);
+  Serial.printf("msg=%u len=%u : ", msg, (unsigned)len);
+  for (size_t i = 0; i < len; i++) Serial.printf("%02X", f[i]);
+  Serial.println();
+  if (++printed == MAX_FRAMES) Serial.println("--- done ---");
+}
+
+static void feed(uint8_t b) {
+  if (idx == 0) { if (b == 0xD3) frame[idx++] = b; return; }
+  frame[idx++] = b;
+  if (idx == 3) {
+    if (frame[1] & 0xFC) { idx = 0; return; }
+    need = 3 + (((frame[1] & 0x03) << 8) | frame[2]) + 3;
+  } else if (idx > 3 && idx == need) {
+    uint32_t calc = crc24q(frame, need - 3);
+    uint32_t got  = (frame[need - 3] << 16) | (frame[need - 2] << 8) | frame[need - 1];
+    if (calc == got) onFrame(frame, need);
+    idx = 0;
   }
-  Serial.print(ack);
-  echoLine();
 }
 
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(460800);
   Serial1.begin(460800);
-  while (!Serial && millis() < 3000) {}
-  delay(1000);
-
-  // 1) Restore, then give the module time to restart
-  run("$PQTMRESTOREPAR*13", "$PQTMRESTOREPAR,OK");
-  Serial.println("Waiting for restart...");
-  delay(10000);
-
-  // 2-3) Constellations
-  run("$PQTMCFGCNST,W,1,0,0,0,0,0*2A", "$PQTMCFGCNST,OK");
-  run("$PQTMCFGCNST,R*2E",             "$PQTMCFGCNST,OK");
-
-  // 4-5) Signals
-  run("$PQTMCFGSIGNAL,W,03,00,00,00,00,00*3C", "$PQTMCFGSIGNAL,OK");
-  run("$PQTMCFGSIGNAL,R*3A",                   "$PQTMCFGSIGNAL,OK");
-
-  // 6) UART2 baud
-  run("$PQTMCFGUART,W,2,460800,8,0,1,0*02", "$PQTMCFGUART,OK");
-
-  // --- MSM7 Configuration (critical order) ---
-  // 7a) Enable MSM messages with WILDCARDS. Explicit names (1077) are rejected.
-  //     This step will reset MSM_Type to 4 internally — that's expected.
-  run("$PQTMCFGMSGRATE,W,1,2,RTCM3-107X,1,0*2C", "$PQTMCFGMSGRATE,OK");
-  //     (Add 108X, 109X, 111X, 112X here too if you need MSM7 for all constellations.)
-
-  // 7b) Re-apply PQTMCFGRTCM with MSM_Type=7 to FORCE MSM7 back on.
-  //     Syntax must be exactly "-90" (integer), not "-90.0".
-  //     This must come AFTER the wildcard commands.
-  run("$PQTMCFGRTCM,W,7,0,-90,07,06,1,0*26", "$PQTMCFGRTCM,OK");
-
-  // 8-9) Other RTCM messages (ephemeris, etc.)
-  run("$PQTMCFGMSGRATE,W,1,2,RTCM3-1019,1*57", "$PQTMCFGMSGRATE,OK");
-
-  // 10) PPS
-  run("$PQTMCFGPPS,W,1,1,100,2,1,0*70", "$PQTMCFGPPS,OK");
-
-  // 11) Protocols LAST: UART2 stops replying after this, so no ack is expected
-  Serial.println("\n> $PQTMCFGPROT,W,1,2,1,4*3E (no ack expected)");
-  Serial1.print("$PQTMCFGPROT,W,1,2,1,4*3E\r\n");
-  delay(500);
-
-  // 12) Save (blind, wait for the flash write)
-  Serial.println("> $PQTMSAVEPAR*5A (no ack expected)");
-  Serial1.print("$PQTMSAVEPAR*5A\r\n");
-  delay(2000);
-
-  Serial.println("\nDone. Forwarding UART2 output (binary RTCM expected).");
+  Serial1.addMemoryForRead(rxMem, sizeof(rxMem));
+  configureReceiver();
 }
 
 void loop() {
-  while (Serial1.available()) Serial.write(Serial1.read());
+  while (Serial1.available() > 0)
+  {
+    Serial.write(Serial1.read());
+  }
 }

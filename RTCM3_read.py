@@ -16,7 +16,7 @@ import time
 import serial
 from pyrtcm import RTCMReader
 
-PORT = "COM12"          # Linux: /dev/ttyUSB0
+PORT = "COM8"          # Linux: /dev/ttyUSB0
 BAUD = 460800
 
 C = 299792458.0        # m/s

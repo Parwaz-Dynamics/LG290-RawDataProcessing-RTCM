@@ -8,7 +8,7 @@ from tkinter import scrolledtext, ttk
 import serial
 
 
-PORT = "COM11"
+PORT = "COM15"
 BAUD_RATE = 460800
 
 
