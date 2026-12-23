@@ -5,25 +5,28 @@ This repository contains firmware and Python tools for configuring a Quectel LG2
 ## Project contents
 
 - [`LG290P GPS RTCM settings/`](LG290P%20GPS%20RTCM%20settings/) — PlatformIO firmware for configuring the receiver and forwarding its UART2 output. The sketch sends configuration commands, checks acknowledgements, saves the settings, then forwards the receiver output.
-- [`LG290P GPS RTCM reading/`](LG290P%20GPS%20RTCM%20reading/) — PlatformIO firmware that configures the receiver, reads RTCM3 frames, checks their CRC-24Q, and prints up to 30 valid frames to the USB serial port.
+- [`LG290P GPS RTCM reading/`](LG290P%20GPS%20RTCM%20reading/) — PlatformIO firmware that reads RTCM3 frames, checks their CRC-24Q, and prints decoded GPS 1019 ephemeris and 1077 MSM7 observations. Configure the receiver first; this sketch does not send configuration commands.
+- [`LG290P GPS RTCM GNSS-Pre-Processing/`](LG290P%20GPS%20RTCM%20GNSS-Pre-Processing/) — PlatformIO firmware that decodes GPS RTCM, preprocesses observations with satellite orbit/clock and measurement corrections, and outputs corrected satellite measurements.
+- [`LG290P GPS RTCM PVT Engine/`](LG290P%20GPS%20RTCM%20PVT%20Engine/) — PlatformIO firmware that combines RTCM decoding, GNSS preprocessing, and the standalone PVT solver to produce GPS position and velocity solutions.
 - [`RTCM3_read.py`](RTCM3_read.py) — Reads RTCM from a serial port, saves the raw stream, and decodes GPS MSM7 observations and GPS ephemeris messages.
 - [`RTCM2PVT.py`](RTCM2PVT.py) — Reads a live RTCM stream or replays a capture to calculate GPS PVT, velocity, clock, and DOP results.
 - [`LG290P_Serial.py`](LG290P_Serial.py) — A small Tkinter serial monitor for viewing receiver output and sending text commands.
-- [`Sequence of commands to enable LG290P for outputting GPS raw data.txt`](Sequence%20of%20commands%20to%20enable%20LG290P%20for%20outputting%20GPS%20raw%20data.txt) — Manual receiver-configuration command reference.
+- [`Sequence of commands to enable LG290P for outputting GPS raw data.md`](Sequence%20of%20commands%20to%20enable%20LG290P%20for%20outputting%20GPS%20raw%20data.md) — Manual receiver-configuration command reference.
 - [`Quectel_LG290P_GNSS_Protocol_Specification_V1.0.0_Preliminary_20240517.pdf`](Quectel_LG290P_GNSS_Protocol_Specification_V1.0.0_Preliminary_20240517.pdf) — Preliminary protocol specification.
 
 ## Hardware and setup
 
 The firmware projects target a Teensy 4.0 and use its `Serial1` UART to communicate with the LG290P. Connect the receiver's UART2 to the board's UART pins with compatible logic levels and a shared ground. Connect the board to the computer over USB for firmware upload and serial output.
 
-Both firmware projects can be built and uploaded with PlatformIO:
+Use PlatformIO to build and upload the firmware projects. For example, build and upload the settings sketch, then build and upload the RTCM/PVT engine:
 
 ```text
 pio run -d "LG290P GPS RTCM settings" -t upload
-pio run -d "LG290P GPS RTCM reading" -t upload
+pio run -d "LG290P GPS RTCM PVT Engine"
+pio run -d "LG290P GPS RTCM PVT Engine" -t upload
 ```
 
-Use the **settings** sketch to issue and verify the receiver configuration. The **reading** sketch applies its own startup configuration and reports valid RTCM frames; it is useful for checking that RTCM is reaching the board. The receiver configuration commands are specific to the current firmware and manual command reference, so check those files before changing the constellation, signals, RTCM message rates, or protocol settings.
+Use the **settings** sketch to issue and verify the receiver configuration. The **reading**, **GNSS pre-processing**, and **PVT Engine** sketches expect the receiver to be configured already and consume its RTCM output. To build or upload a different sketch, replace the project directory in the command. Receiver configuration commands are specific to the current firmware and manual command reference, so check those files before changing the constellation, signals, RTCM message rates, or protocol settings.
 
 ## Python tools
 

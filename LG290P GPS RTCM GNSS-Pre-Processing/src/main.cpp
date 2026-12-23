@@ -6,20 +6,18 @@
 #include <stdint.h>
 #include <RTCM.h>
 #include <GNSS_Pre_Processor.h>
-#include <PVT_Finder.h>
 
 // ---------------------------------------------------------------- build options
-#define PRINT_PVT         0   // one line per epoch with the receiver solution
 #define PRINT_PROCESSED_EPOCH 1 // corrected measurements and satellite states as CSV
+#define PROFILE_PREPROCESSOR 1  // print GNSS preprocessing duration in microseconds
 
 static uint8_t rxMem[4096];
 static RTCMDecoder rtcm;
 static GNSSPreProcessor gnssPreProcessor;
-static PVTFinder pvtFinder;
 static const double GPS_C = 299792458.0;
 static const double GPS_PI = 3.14159265358979323846;
 
-#if PRINT_PROCESSED_EPOCH
+#if PRINT_PROCESSED_EPOCH && !PROFILE_PREPROCESSOR
 static void printProcessedEpoch(const GNSSProcessedEpoch& epoch) {
   Serial.print(epoch.gpsTow, 3); Serial.print(",");
   Serial.println(epoch.observationCount);
@@ -42,8 +40,16 @@ static void printProcessedEpoch(const GNSSProcessedEpoch& epoch) {
 // Called when the RTCM library completes an observation epoch.
 static void processEpoch(double tow, const RTCMObservation* in, uint8_t n) {
   GNSSProcessedEpoch processedEpoch;
+#if PROFILE_PREPROCESSOR
+  uint32_t preprocessStartUs = micros();
+#endif
   gnssPreProcessor.processEpoch(rtcm.ephemerides, tow, in, n, processedEpoch);
-#if PRINT_PROCESSED_EPOCH
+#if PROFILE_PREPROCESSOR
+  uint32_t preprocessDurationUs = micros() - preprocessStartUs;
+  Serial.print("PREPROCESS_US,");
+  Serial.println(preprocessDurationUs);
+#endif
+#if PRINT_PROCESSED_EPOCH && !PROFILE_PREPROCESSOR
   printProcessedEpoch(processedEpoch);
 #endif
   uint8_t m = processedEpoch.observationCount;
@@ -55,25 +61,6 @@ static void processEpoch(double tow, const RTCMObservation* in, uint8_t n) {
     }
     return;
   }
-
-  PVTResult p;
-  if (!pvtFinder.solve(processedEpoch.observations, m, p)) {
-    Serial.println("PVT: solution failed");
-    return;
-  }
-
-#if PRINT_PVT
-  Serial.print("PVT TOW "); Serial.print(tow, 3);
-  Serial.print("  lat "); Serial.print(p.lat * 180.0 / GPS_PI, 7);
-  Serial.print("  lon "); Serial.print(p.lon * 180.0 / GPS_PI, 7);
-  Serial.print("  h "); Serial.print(p.h, 2);
-  Serial.print("  vENU "); Serial.print(p.ve, 3); Serial.print(" "); Serial.print(p.vn, 3);
-  Serial.print(" "); Serial.print(p.vu, 3);
-  Serial.print("  clk[ns] "); Serial.print(p.clkBias / GPS_C * 1e9, 1);
-  Serial.print("  n "); Serial.print(p.nsat);
-  Serial.print("  PDOP "); Serial.print(p.pdop, 2);
-  Serial.print("  rms "); Serial.println(p.rms, 2);
-#endif
 }
 
 // ---------------------------------------------------------------- setup / loop

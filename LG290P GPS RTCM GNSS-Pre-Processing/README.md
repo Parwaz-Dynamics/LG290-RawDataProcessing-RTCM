@@ -173,6 +173,13 @@ The observation rows are printed before the PVT solver applies its elevation
 mask and residual filtering, so the complete preprocessed set is available for
 TCA or other downstream processing.
 
+To measure preprocessing time, set `PROFILE_PREPROCESSOR` to `1` in
+`src/main.cpp`. Profiling automatically suppresses the processed-epoch CSV so
+the output is not mixed. The sketch prints `PREPROCESS_US,<microseconds>` for
+each completed epoch. This measures only `GNSSPreProcessor::processEpoch()`;
+it excludes RTCM reception and serial printing. Collect several epochs to
+compare timings. Set `PROFILE_PREPROCESSOR` back to `0` to resume CSV output.
+
 Set `PRINT_PVT` to `1` to also print the receiver solution:
 
 ```text
